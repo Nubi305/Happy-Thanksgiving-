@@ -2419,6 +2419,7 @@ const CANDLES = [[934, 718, 92, 2.0], [969, 704, 128, 2.14], [1004, 722, 104, 2.
 const NEAR = { x: 730, top: 800 };
 const HOSTS = [{ x: 390, card: 384, name: 'Monica', w: 118 }, { x: 612, card: 620, name: 'Rodny', w: 112 }];   // the hosts' plates + place cards, far side, in front of them
 const DS = 0.97;                           // dog bust scale
+const CLOCK = { x: 78, y: 236, r: 40 };    // wall clock (where the lamp stood; in frame on every phone and desktop framing): each viewer's real local time
 
 // ---------- math / seeded randomness ----------
 const clamp = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
@@ -2975,6 +2976,16 @@ function puff(x, y, tau) {
   const u = tau / 0.5, r = 100 + 80 * eo(u), a0 = 1 - u;
   for (let i = 0; i < 9; i++) { const a = i / 9 * TAU + 0.3; fe('rgba(255,246,226,' + (0.8 * a0).toFixed(3) + ')', x + Math.cos(a) * r * 1.15, y + Math.sin(a) * r * 0.55, 22 * (1 - u * 0.5), 17 * (1 - u * 0.5)); }
 }
+// the wall clock's hands: the viewer's own local time (their device clock), second hand ticking
+function clockHands() {
+  const d = new Date(), s = d.getSeconds(), ms = d.getMilliseconds(), m = d.getMinutes() + s / 60, h = d.getHours() % 12 + m / 60;
+  const { x, y, r } = CLOCK, sa = (s - 1 + Math.min(1, ms / 90)) / 60 * TAU;   // the second hand jumps to each new second in 90 ms
+  const hand = (a, len, w, col, tail, ow) => { const sx = Math.sin(a), cy = -Math.cos(a); oline([[x - sx * tail, y - cy * tail], [x + sx * len, y + cy * len]], w, col, ow); };
+  hand(h / 12 * TAU, r * 0.52, 7, '#3a1d0b', 7, 1.5);
+  hand(m / 60 * TAU, r * 0.78, 4.5, '#3a1d0b', 9, 1.5);
+  hand(sa, r * 0.84, 2.2, '#d9480f', 13, 0);
+  oe('#e0b84a', x, y, 5, 5, 0, 2);
+}
 function popState(t, t0) {
   const tau = t - t0; if (tau <= 0) return null;
   if (tau < 0.3) { const u = tau / 0.3; return { tau, y: 240 * (1 - u) * (1 - u) - 62 * Math.sin(PI * u), sx: 0.86 + 0.14 * u, sy: 1.18 - 0.18 * u }; }
@@ -3077,7 +3088,19 @@ function paintRoom(b) {
     pumpkin(-230, 500, 34, 0, 3); pumpkin(-40, 500, 24, 2, 3);
     for (let i = 0; i < 10; i++) leaf(-320 + i * 30, 504, 12, i * 0.9, LEAFC[i % 8], 0.6, 1.6, false);
   }
-  // table lamp (photo: brass base, cream pleated shade, warm glow)
+  // wall clock: wooden rim, cream face, hour marks (the hands are drawn live in clockHands())
+  {
+    const { x, y, r } = CLOCK;
+    fe('rgba(60,25,5,.22)', x + 6, y + 8, r + 12, r + 12);
+    oe(WOOD, x, y, r + 10, r + 10, 0, 4); fe(WOODL, x - 3, y - 4, r + 5, r + 5); fe(WOOD, x, y, r + 3, r + 3);
+    oe('#fff8e7', x, y, r, r, 0, 3); fe('rgba(150,90,30,.08)', x + 6, y + 8, r - 8, r - 8);
+    for (let i = 0; i < 12; i++) {
+      const a = i / 12 * TAU, big = i % 3 === 0, r0 = r - (big ? 14 : 8), sx = Math.sin(a), cy = -Math.cos(a);
+      line([[x + sx * r0, y + cy * r0], [x + sx * (r - 4), y + cy * (r - 4)]], big ? 5 : 2.6, OL);
+    }
+  }
+  // table lamp (photo: brass base, cream pleated shade, warm glow), slid left to the frame edge so the wall clock gets its spot
+  X.save(); X.translate(-135, 0);
   ol(rrect(88, 300, 14, 205, 5), '#b98a30', 3);
   oe('#c99a3c', 95, 470, 30, 34, 0, 3.5);
   fe('rgba(255,240,180,.5)', 86, 460, 8, 18);
@@ -3092,6 +3115,7 @@ function paintRoom(b) {
   X.beginPath(); for (let k = -6; k <= 6; k++) { X.moveTo(95 + k * 10.5, 300); X.lineTo(95 + k * 6.6, 206); } X.stroke(); X.restore();
   fe('rgba(255,250,220,.9)', 95, 300, 58, 7);
   oline([[56, 206], [134, 206]], 4, '#d8b778', 2);
+  X.restore();
   // the hutch (dark wood, warm-lit glass cabinet)
   ol(rrect(848, 34, 388, 40, 6), WOODD, 4);
   ol(rrect(860, 70, 364, 12, 3), '#5c341a', 3);
@@ -3434,6 +3458,7 @@ function draw(ctx, v, t, opts) {
   const pop = { brindle: popState(t, T_POP.brindle), fawn: popState(t, T_POP.fawn), turkey: popState(t, T_POP.turkey) };
   // ---- back row: everything behind the table edge, clipped to it ----
   ctx.save(); ctx.beginPath(); ctx.rect(-5000, -5000, 11000, 5000 + TY); ctx.clip();
+  clockHands();
   const hpop = { rodny: popState(t, T_HOST.rodny), monica: popState(t, T_HOST.monica) };
   const tk = talk();                                                    // >= 0 while Rodny's voice message plays
   const nz = tk < 0 && hpop.monica && hpop.monica.tau > 1.2 ? nuzzle(t) : 0;
