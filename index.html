@@ -2395,6 +2395,8 @@ try {
    Luna (dark brindle, pilgrim hat) and Bruno (fawn, black mask, plush roast-turkey hat) sit front-facing behind
    the table, tongues out, tails wagging behind their chairs; the turkey sits between them in a napkin bib, swinging a fork;
    a giant pumpkin pie is the centrepiece; one empty chair at the near end is saved for the player (place card = name).
+   The hosts, Monica (left) and Rodny (right), stand behind the turkey's chair, pop up after the "Phew!", blink, and go
+   cheek to cheek with a heart every 7 s once the card is up (drawn from Rodny's photos; see host()).
    Stage space: the hero composition lives in a HW x HH box; a camera maps stage units -> virtual px.
    Timeline: 0-1.2 warm-light leaf iris | 1.2-2.8 pop-ins, candles, leaf burst, banner | 2.8-3.6 camera eases into opts.safe | idle loop.
    Static layers live in ONE offscreen canvas (sized by v.px, device-pixel aligned) + two small text sprites.
@@ -2415,7 +2417,7 @@ const T_POP = { brindle: 1.22, fawn: 1.4, turkey: 1.6 };
 const T_BURST = 2.3, T_BANNER = 2.12, T_EASE0 = 2.8, T_EASE1 = 3.6;
 const CANDLES = [[934, 718, 92, 2.0], [969, 704, 128, 2.14], [1004, 722, 104, 2.28]]; // x, base y, taper h, light time
 const NEAR = { x: 730, top: 800 };
-const HOSTS = [{ x: 330 }, { x: 918 }];        // the hosts' place settings on the near edge (Rodny, Monica)         // the player's empty chair (near side, back to us)
+const HOSTS = [{ x: 390, card: 384, name: 'Monica', w: 118 }, { x: 612, card: 620, name: 'Rodny', w: 112 }];   // the hosts' plates + place cards, far side, in front of them
 const DS = 0.97;                           // dog bust scale
 
 // ---------- math / seeded randomness ----------
@@ -2783,6 +2785,134 @@ function turkey(t) {
   X.restore();
 }
 
+// ---------- the hosts: Rodny & Monica stand behind the guest of honour (front-facing busts; origin = head centre) ----------
+// From Rodny's photos: his short dark fade, stubble and stud earring; her long auburn hair, freckles, red lips and pearls.
+const HOST = {
+  rodny: { x: 562, y: 258, skin: '#e8b48d', shade: '#cc9068', hair: '#241812', hairL: 'rgba(255,255,255,.13)', brow: '#21150f', iris: '#4a2c17',
+    top: '#2e4068', topL: '#4a6296', topD: 'rgba(10,15,35,.28)', sh: 104, jaw: 12, ph: 0.4, blink: 4.3 },
+  monica: { x: 438, y: 270, skin: '#f7d6c3', shade: '#e2ab92', hair: '#7c3520', hairL: 'rgba(255,190,140,.32)', brow: '#5e2716', iris: '#6a4526',
+    top: '#2f6b48', topL: '#4c8d64', topD: 'rgba(5,30,15,.28)', sh: 92, jaw: 0, ph: 2.2, blink: 5.1 }
+};
+const T_HOST = { rodny: 2.8, monica: 2.92 };     // they pop up after the turkey's "Phew!"
+const NUZ0 = 4.2, NUZP = 7;                      // cheek to cheek, like Rodny's photo: every 7 s once the card is up
+function nuzzle(t) {
+  if (t < NUZ0) return 0;
+  const ph = (t - NUZ0) % NUZP;
+  return eio(clamp(ph / 0.4)) * (1 - eio(clamp((ph - 1.5) / 0.4)));
+}
+function faceP(jaw) {
+  const p = new Path2D(); p.moveTo(-50, -10);
+  p.bezierCurveTo(-52, -76, 52, -76, 50, -10);
+  p.bezierCurveTo(50, 28, 22 + jaw, 60, 0, 63);
+  p.bezierCurveTo(-22 - jaw, 60, -50, 28, -50, -10); p.closePath(); return p;
+}
+const FACE = { rodny: faceP(HOST.rodny.jaw), monica: faceP(HOST.monica.jaw) };
+function hostEye(x, y, iris, blink, happy, lash) {
+  if (happy) { X.beginPath(); X.arc(x, y + 5, 9, 1.15 * PI, 1.85 * PI); X.lineWidth = 4; X.strokeStyle = OL; X.stroke(); return; }
+  const ry = 7.5 * (1 - 0.92 * blink);
+  fe('#fffaf2', x, y, 10, ry);
+  if (ry > 2) { fe(iris, x + 0.5, y + 0.5, 6.2, Math.min(6.2, ry)); fe('#140b06', x + 0.5, y + 0.8, 3, Math.min(3, ry * 0.5)); fe('#fff', x + 2.6, y - 2.2, 2, 1.8); }
+  X.beginPath(); X.ellipse(x, y, 10, ry, 0, 1.05 * PI, 1.95 * PI); X.lineWidth = 3.4; X.strokeStyle = OL; X.stroke();
+  if (lash) { line([[x + lash * 8, y - 4], [x + lash * 13, y - 8]], 2.4, OL); line([[x + lash * 4, y - 7], [x + lash * 6, y - 12]], 2.2, OL); }
+}
+function heart(x, y, s, a) {
+  X.save(); X.globalAlpha = a; X.translate(x, y); X.scale(s, s);
+  const p = new Path2D(); p.moveTo(0, 10);
+  p.bezierCurveTo(-16, -2, -14, -16, -6, -16); p.bezierCurveTo(-2, -16, 0, -12, 0, -9);
+  p.bezierCurveTo(0, -12, 2, -16, 6, -16); p.bezierCurveTo(14, -16, 16, -2, 0, 10); p.closePath();
+  ol(p, '#e03142', 2.5); fe('rgba(255,255,255,.45)', -6, -10, 3, 2, -0.5);
+  X.restore();
+}
+function host(k, t, nz) {
+  const C = HOST[k], m = k === 'monica', lean = m ? 1 : -1;      // Monica on the left, Rodny on the right (as in his photos)
+  const breath = Math.sin(t * TAU / 3.6 + C.ph);
+  const sway = 0.03 * Math.sin(t * TAU / 5.4 + C.ph);
+  const happy = nz > 0.35, blink = happy ? 0 : blinkAt(t, C.blink, C.ph);
+  const headT = () => { X.translate(lean * 7 * nz, 0); X.translate(0, 78); X.rotate(sway + lean * 0.13 * nz); X.translate(0, -78); };
+  // her long hair falls behind the shoulders
+  if (m) {
+    X.save(); headT();
+    const hb = new Path2D(); hb.moveTo(-56, -30); hb.bezierCurveTo(-62, -92, 62, -92, 56, -30);
+    hb.bezierCurveTo(66, 40, 74, 120, 82, 250); hb.lineTo(-82, 250); hb.bezierCurveTo(-74, 120, -66, 40, -56, -30); hb.closePath();
+    ol(hb, C.hair, 4); X.save(); X.clip(hb); fe('rgba(40,8,0,.28)', 0, 130, 58, 140); X.restore();
+    X.restore();
+  }
+  // sweater (breathes)
+  X.save(); X.translate(0, 90); X.scale(1 + 0.008 * breath, 1 + 0.012 * breath); X.translate(0, -90);
+  const w = C.sh, tp = new Path2D(); tp.moveTo(-w - 8, 410); tp.lineTo(-w, 152);
+  tp.bezierCurveTo(-w, 108, -w + 26, 92, -32, 84); tp.lineTo(32, 84);
+  tp.bezierCurveTo(w - 26, 92, w, 108, w, 152); tp.lineTo(w + 8, 410); tp.closePath();
+  ol(tp, C.top, 4.5);
+  X.save(); X.clip(tp);
+  fe(C.topD, w * 0.62, 230, 46, 150); fe('rgba(255,255,255,.10)', -w * 0.55, 128, 36, 20, -0.35);
+  X.strokeStyle = 'rgba(0,0,0,.08)'; X.lineWidth = 3; X.beginPath(); for (let i = -4; i <= 4; i++) { X.moveTo(i * 22, 100); X.lineTo(i * 24, 410); } X.stroke();
+  X.restore();
+  X.restore();
+  // neck, then the crew-neck rib over its base
+  X.save(); headT(); ol(rrect(-19, 30, 38, 58, 12), C.skin, 3.5); fe(C.shade, 0, 68, 17, 8); X.restore();
+  X.beginPath(); X.ellipse(0, 82, 33, 13, 0, 0.04 * PI, 0.96 * PI); X.lineWidth = 15; X.strokeStyle = OL; X.stroke(); X.lineWidth = 9; X.strokeStyle = C.topL; X.stroke();
+  // head
+  X.save(); headT();
+  for (const e of [-1, 1]) { oe(C.skin, e * 50, 0, 10, 16, 0, 3); fe(C.shade, e * 51, 2, 4.5, 9); }
+  ol(FACE[k], C.skin, 4);
+  X.save(); X.clip(FACE[k]);
+  fe('rgba(0,0,0,.07)', 30, 20, 30, 50);
+  if (!m) { fe('rgba(55,38,28,.17)', 0, 46, 44, 24); fe('rgba(55,38,28,.14)', 0, 27, 20, 7); X.save(); X.beginPath(); X.rect(-60, -52, 120, 46); X.clip();                       // the fade: dark at the hairline, gone by the ear tops
+    const fg = X.createLinearGradient(0, -50, 0, -8); fg.addColorStop(0, 'rgba(36,24,18,.55)'); fg.addColorStop(1, 'rgba(36,24,18,0)');
+    X.lineWidth = 18; X.strokeStyle = fg; X.stroke(FACE[k]); X.restore(); }
+  X.restore();
+  const blush = m ? 'rgba(240,110,110,' + (0.3 + 0.15 * nz).toFixed(3) + ')' : 'rgba(225,120,100,' + (0.16 + 0.15 * nz).toFixed(3) + ')';
+  fe(blush, -29, 18, 11, 7); fe(blush, 29, 18, 11, 7);
+  if (m) { const r = rng(77); X.fillStyle = 'rgba(170,92,58,.55)'; for (let i = 0; i < 18; i++) { const fx = (r() - 0.5) * 64, fy = 4 + r() * 18; if (Math.abs(fx) < 6 && fy < 12) continue; X.beginPath(); X.arc(fx, fy, 1.3, 0, TAU); X.fill(); } }
+  hostEye(-20, -8, C.iris, blink, happy, m ? -1 : 0); hostEye(20, -8, C.iris, blink, happy, m ? 1 : 0);
+  if (m) { X.beginPath(); X.moveTo(-31, -21); X.quadraticCurveTo(-21, -28, -10, -24); X.moveTo(31, -21); X.quadraticCurveTo(21, -28, 10, -24); X.lineWidth = 4; X.strokeStyle = C.brow; X.stroke(); }
+  else { line([[-32, -27], [-11, -25]], 6.5, C.brow); line([[32, -27], [11, -25]], 6.5, C.brow); }
+  X.beginPath();
+  if (m) { X.moveTo(-5, 11); X.quadraticCurveTo(0, 16, 5, 11); } else { X.moveTo(-2, -4); X.quadraticCurveTo(-7, 12, -1, 15); X.quadraticCurveTo(3, 16, 6, 13); }
+  X.lineWidth = 3; X.strokeStyle = C.shade; X.stroke();
+  const mp = new Path2D(); mp.moveTo(-19, 27); mp.quadraticCurveTo(0, 31, 19, 27); mp.quadraticCurveTo(15, 47, 0, 48); mp.quadraticCurveTo(-15, 47, -19, 27); mp.closePath();
+  if (m) { X.lineWidth = 9; X.strokeStyle = '#c42d3a'; X.stroke(mp); }
+  ol(mp, '#7a2026', m ? 2 : 2.8);
+  X.save(); X.clip(mp); X.fillStyle = '#fffdf8'; X.fillRect(-20, 25, 40, 8); fe('#e0707c', 0, 46, 10, 5); X.restore();
+  if (m) fe('rgba(255,255,255,.35)', 6, 52, 5, 1.6);
+  if (m) {
+    const cap = new Path2D(); cap.moveTo(-56, -6);
+    cap.bezierCurveTo(-60, -84, 60, -84, 56, -6);
+    cap.bezierCurveTo(50, -30, 28, -46, 3, -50);
+    cap.bezierCurveTo(-24, -46, -50, -30, -56, -6); cap.closePath();
+    ol(cap, C.hair, 4);
+    for (const e of [-1, 1]) {
+      const p = new Path2D(); p.moveTo(e * 46, -26);
+      p.bezierCurveTo(e * 62, 0, e * 60, 70, e * 72, 150);
+      p.bezierCurveTo(e * 62, 162, e * 48, 158, e * 42, 146);
+      p.bezierCurveTo(e * 48, 96, e * 50, 30, e * 42, -6); p.closePath();
+      ol(p, C.hair, 3.5);
+    }
+    line([[2, -50], [-2, -76]], 2.5, 'rgba(60,15,5,.6)');
+    X.strokeStyle = C.hairL; X.lineWidth = 4; X.beginPath();
+    X.moveTo(-34, -60); X.quadraticCurveTo(-20, -70, -8, -68); X.moveTo(18, -66); X.quadraticCurveTo(32, -62, 40, -50);
+    for (const e of [-1, 1]) { X.moveTo(e * 54, 20); X.quadraticCurveTo(e * 58, 70, e * 64, 120); }
+    X.stroke();
+    oe('#fbf7ee', -45, 24, 3.6, 3.6, 0, 1.4); fe('#fff', -46, 23, 1.2, 1.2);   // pearl
+  } else {
+    // high fade: short textured top, near-bare sides, a touch of recession at the temples
+    const hr = new Path2D(); hr.moveTo(-47, -34);
+    hr.bezierCurveTo(-52, -72, -28, -94, 0, -93);
+    hr.bezierCurveTo(28, -94, 52, -72, 47, -34);
+    hr.bezierCurveTo(41, -44, 31, -49, 22, -46);
+    hr.bezierCurveTo(8, -53, -8, -53, -22, -46);
+    hr.bezierCurveTo(-31, -49, -41, -44, -47, -34); hr.closePath();
+    ol(hr, C.hair, 4);
+    X.strokeStyle = C.hairL; X.lineWidth = 3; X.beginPath();
+    for (let i = 0; i < 6; i++) { const hx = -32 + i * 12; X.moveTo(hx, -62 - (i % 2) * 6); X.quadraticCurveTo(hx + 7, -80, hx + 14, -72 - (i % 2) * 4); }
+    X.stroke();
+    const tw = 0.5 + 0.5 * Math.sin(t * 3.1 + 1);                                   // the stud earring catches the light
+    oe('#e8f4ff', 51, 11, 3.6, 3.6, 0, 1.4);
+    line([[51 - 6 * tw, 11], [51 + 6 * tw, 11]], 1.6, 'rgba(255,255,255,.9)'); line([[51, 11 - 6 * tw], [51, 11 + 6 * tw]], 1.6, 'rgba(255,255,255,.9)');
+  }
+  X.restore();
+}
+
 // ---------- candles, steam, bits ----------
 function candle(i, t) {
   const [x, y, h, tl] = CANDLES[i];
@@ -2972,16 +3102,7 @@ function paintRoom(b) {
   ol(rrect(866, 500, 352, 160, 4), '#5c341a', 4);
   for (const dx of [884, 1052]) { ol(rrect(dx, 514, 148, 120, 6), WOOD, 3); oe('#e0b84a', dx + (dx < 1000 ? 136 : 12), 574, 6, 6, 0, 2); }
   for (let i = 0; i < 9; i++) leaf(870 + i * 42, 36 + 6 * Math.sin(i), 15, i * 1.7, LEAFC[(i + 3) % 8], 1, 2, false);
-  // the wreath (between the hats, above the guest of honour)
-  oline([[500, 160], [500, 196]], 3, '#c0392b', 2);
-  X.beginPath(); X.arc(500, 268, 70, 0, TAU); X.lineWidth = 34; X.strokeStyle = '#5c3a1c'; X.stroke();
-  const wr = rng(5);
-  for (let i = 0; i < 78; i++) {
-    const a = i / 78 * TAU + wr() * 0.1, rr = 70 + (wr() - 0.5) * 30;
-    leaf(500 + Math.cos(a) * rr, 268 + Math.sin(a) * rr, 15 + wr() * 8, a + PI / 2 + (wr() - 0.5) * 1.2, LEAFC[Math.floor(wr() * 8)], 1, 1.6, wr() < 0.5);
-  }
-  for (let i = 0; i < 12; i++) { const a = i / 12 * TAU + 0.2; oe('#b3151c', 500 + Math.cos(a) * 64, 268 + Math.sin(a) * 64, 6, 6, 0, 1.6); }
-  pumpkin(456, 216, 14, 1, 2); pumpkin(548, 222, 12, 0, 2); pumpkin(500, 352, 15, 0, 2);
+  // (the wall above the guest of honour is where Rodny & Monica stand: see host())
 }
 
 function paintTable(b, cards) {
@@ -3066,20 +3187,19 @@ function paintTable(b, cards) {
   oe('#fffaf0', 500, 732, 46, 18, 0, 3); oe('#fffaf0', 500, 720, 34, 14, 0, 3); oe('#fffaf0', 500, 709, 22, 10, 0, 3); oe('#fffaf0', 502, 699, 10, 8, 0.4, 2.5);
   X.strokeStyle = 'rgba(200,180,150,.6)'; X.lineWidth = 2; X.beginPath(); X.ellipse(500, 732, 32, 10, 0, 0.1, PI - 0.1); X.ellipse(500, 720, 22, 7, 0, 0.1, PI - 0.1); X.stroke();
   for (const [dx, dy] of [[-90, -4], [86, 0], [-40, 18], [44, 18]]) { oe('#fffaf0', 500 + dx, 740 + dy, 12, 6, 0, 2); fe('#fffaf0', 500 + dx, 735 + dy, 6, 4); }
+  // the hosts' plates, far side, right in front of Monica and Rodny: dinner is served (no turkey: he is a guest)
+  for (const h of HOSTS) {
+    X.save(); X.translate(h.x, 655); X.scale(0.8, 0.8);
+    fe('rgba(60,20,5,.22)', 4, 6, 50, 13);
+    oe('#fffaf0', 0, 0, 48, 14, 0, 3); fe('#efe3cc', 0, -1, 36, 9.5);
+    oe('#fff4dc', -14, -5, 15, 8, 0, 2); fe('#a8642a', -13, -8, 7, 3.2);                       // mashed potatoes + gravy
+    for (let i = 0; i < 4; i++) line([[4 + i * 4.5, 1], [12 + i * 4.5, -9]], 3.2, '#4f8a2e');   // green beans
+    oe('#b3151c', 20, 3, 7.5, 4.5, 0, 1.6);                                                   // cranberry sauce
+    for (let i = 0; i < 3; i++) fe('#f2c230', -4 + i * 5.5, 6, 2.6, 2.1);                      // corn
+    X.restore();
+  }
   // place cards (far side, standing on the tablecloth)
   if (cards) for (const c of cards) placeCard(c[0], c[1], c[2], c[3]);
-  // the hosts' place settings
-  for (const h of HOSTS) {
-    const x = h.x, y = 815;
-    fe('rgba(60,20,5,.22)', x + 4, y + 6, 50, 13);
-    oe('#fffaf0', x, y, 48, 14, 0, 3); fe('#efe3cc', x, y - 1, 34, 9); oe('#fffaf0', x, y - 2, 26, 7, 0, 1.5);
-    ol(poly([[x - 70, y - 10], [x - 56, y + 12], [x - 84, y + 10]]), '#e8590c', 2.5);           // folded napkin
-    line([[x - 62, y - 2], [x - 62, y + 14]], 3, '#b8b8b8');                                      // fork
-    line([[x + 60, y - 4], [x + 60, y + 14]], 3, '#c8c8c8');                                      // knife
-    oe('rgba(255,255,255,.55)', x + 78, y - 26, 10, 14, 0, 2); line([[x + 78, y - 12], [x + 78, y + 2]], 2.5, 'rgba(255,255,255,.8)');
-    fe('rgba(150,20,40,.75)', x + 78, y - 22, 8, 7);                                              // a glass of red
-    oe('rgba(255,255,255,.6)', x + 78, y + 4, 9, 3, 0, 1.5);
-  }
   // the empty chair at the near end, back to us, pulled out for the player
   const cx = NEAR.x, top = NEAR.top;
   fe('rgba(40,12,0,.25)', cx, top + 470, 150, 22);
@@ -3216,7 +3336,7 @@ function camAt(L, t, px) {
 }
 function farCards() {
   return [[SEAT.brindle, 712, [['Luna', 26]], 126], [SEAT.fawn, 708, [['Bruno', 26]], 126], [SEAT.turkey, 694, [[T('end.guest', null, 'Turkey'), 24], [T('end.guest.sub', null, '(guest)'), 17]], 120],
-          [HOSTS[0].x, 790, [['Rodny', 24]], 112], [HOSTS[1].x, 790, [['Monica', 24]], 118]];
+          ...HOSTS.map(h => [h.card, 712, [[h.name, 24]], h.w])];
 }
 function buildBg(L, px, old) {
   let k = L.s * px;
@@ -3298,6 +3418,12 @@ function draw(ctx, v, t, opts) {
   const pop = { brindle: popState(t, T_POP.brindle), fawn: popState(t, T_POP.fawn), turkey: popState(t, T_POP.turkey) };
   // ---- back row: everything behind the table edge, clipped to it ----
   ctx.save(); ctx.beginPath(); ctx.rect(-5000, -5000, 11000, 5000 + TY); ctx.clip();
+  const hpop = { rodny: popState(t, T_HOST.rodny), monica: popState(t, T_HOST.monica) };
+  const nz = hpop.monica && hpop.monica.tau > 1.2 ? nuzzle(t) : 0;
+  for (const k of ['monica', 'rodny']) {
+    const p = hpop[k]; if (!p) continue;
+    ctx.save(); ctx.translate(HOST[k].x, TY + p.y); ctx.scale(p.sx, p.sy); ctx.translate(0, HOST[k].y - TY); host(k, t, nz); ctx.restore();
+  }
   for (const k of ['brindle', 'fawn']) if (pop[k]) { ctx.save(); ctx.translate(SEAT[k], TY + pop[k].y); ctx.scale(pop[k].sx, pop[k].sy); dogTail(k, t); ctx.restore(); }
   chair(SEAT.brindle, 150, TY - 236); chair(SEAT.turkey, 134, TY - 206); chair(SEAT.fawn, 150, TY - 236);
   const order = ['turkey', 'brindle', 'fawn'];
@@ -3313,11 +3439,12 @@ function draw(ctx, v, t, opts) {
     const p = pop[k]; if (!p || p.tau < 0.27) continue;
     ctx.save(); ctx.translate(SEAT[k], TY); ctx.scale(p.sx, 1); paws(k, t, clamp((p.tau - 0.27) / 0.12)); ctx.restore();
   }
-  // the rubber chicken, safely back on the table between Luna and the turkey
-  if (t > 1.6 && window.TG && TG.intro && TG.intro.drawToy) { try { ctx.save(); TG.intro.drawToy(ctx, 352, 712, 1.45, -0.3 + 0.05 * Math.sin(t * 2)); ctx.restore(); } catch (e) {} }
+  // the rubber chicken, safely back on the table (near edge, in front of Luna; the hosts' plates sit where it used to)
+  if (t > 1.6 && window.TG && TG.intro && TG.intro.drawToy) { try { ctx.save(); TG.intro.drawToy(ctx, 318, 800, 1.45, -0.3 + 0.05 * Math.sin(t * 2)); ctx.restore(); } catch (e) {} }
   for (let i = 0; i < CANDLES.length; i++) candle(i, t);
   if (t > 0.6) steam(t);
   for (const k of order) if (pop[k]) puff(SEAT[k], TY - 150, pop[k].tau - 0.3);
+  for (const k of ['rodny', 'monica']) if (hpop[k]) puff(HOST[k].x, HOST[k].y + 60, hpop[k].tau - 0.3);
   // "Phew!" — the turkey realises it is a guest
   const pt = t - 1.95;
   if (pt > 0 && pt < 0.95) {
@@ -3339,6 +3466,7 @@ function draw(ctx, v, t, opts) {
       ctx.save(); ctx.translate(500, by + off); ctx.rotate(rot); ctx.drawImage(Bn.cv, -Bn.cx, -Bn.cy, Bn.w, Bn.h); ctx.restore();
     } else blit(ctx, Bn, 500, by, cam, px, Bn.cx, Bn.cy);
   }
+  if (nz > 0.02) { const ph = (t - NUZ0) % NUZP; heart(500, 178 - 16 * clamp(ph / 1.9), 1.5 * eo(clamp(ph / 0.35)), nz); }   // over the banner edge, always seen
   burst(t);
   if (t > 3.4) drift(t);
   if (t > 1.2) for (const c of farCards()) placeCard(c[0], c[1], c[2], c[3]);          // place cards stay readable over leaves/steam
