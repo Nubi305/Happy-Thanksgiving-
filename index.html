@@ -2624,11 +2624,11 @@ function medal(t, x, y) {
   X.restore();
 }
 
-function dog(kind, t, lead) {
+function dog(kind, t, lead, attend) {
   const C = PAL[kind], side = kind === 'brindle' ? -1 : 1, ph = kind === 'brindle' ? 0.3 : 2.1;
   const pant = Math.sin(t * TAU * 2.0 + ph);
   const tilt = 0.045 * Math.sin(t * TAU / 5.2 + ph) - side * 0.03;
-  const lk = clamp(Math.sin(t * TAU / 6.5 + ph * 1.7) * 2.4 - 1.3);
+  const lk = attend ? 1 : clamp(Math.sin(t * TAU / 6.5 + ph * 1.7) * 2.4 - 1.3);   // attend: both look in at Rodny while he talks
   const lookX = -side * 4.5 * lk;
   const blink = blinkAt(t, kind === 'brindle' ? 3.7 : 4.6, ph);
   X.save(); X.scale(DS, DS);
@@ -2800,6 +2800,18 @@ function nuzzle(t) {
   const ph = (t - NUZ0) % NUZP;
   return eio(clamp(ph / 0.4)) * (1 - eio(clamp((ph - 1.5) / 0.4)));
 }
+// Rodny's recorded voice message (voice.mp3, 8.2 s) as loudness: 30 values per second, 0-9, measured from the file
+// (afconvert to 16 kHz mono, RMS per 1/30 s, 0 = within 8 dB of the room-noise floor). While the message plays it drives
+// his mouth, so the cartoon says what the recording says.
+const VOICE_ENV = '0100023677861015678888888887777777777777777666677666656665555556655567665566610059997000289988888888887777777777777777777799320002443000378888888777889952000578888850068999888888866313477797100047788884000168855410055566666555555432100000000000000';
+let VA = null;
+function talk() {                                   // -1 = the voice message is not playing; else mouth openness 0..1
+  const a = VA || (VA = document.getElementById('voiceAudio'));
+  if (!a || a.paused || a.ended || a.error || a.readyState < 2) return -1;   // not playing, failed, or still loading
+  const f = a.currentTime * 30, i = Math.floor(f);
+  if (!(i >= 0) || i >= VOICE_ENV.length - 1) return 0;
+  return lerp(+VOICE_ENV[i], +VOICE_ENV[i + 1], f - i) / 9;
+}
 function faceP(jaw) {
   const p = new Path2D(); p.moveTo(-50, -10);
   p.bezierCurveTo(-52, -76, 52, -76, 50, -10);
@@ -2807,45 +2819,61 @@ function faceP(jaw) {
   p.bezierCurveTo(-22 - jaw, 60, -50, 28, -50, -10); p.closePath(); return p;
 }
 const FACE = { rodny: faceP(HOST.rodny.jaw), monica: faceP(HOST.monica.jaw) };
-function hostEye(x, y, iris, blink, happy, lash) {
+// the hosts' fixed shapes, built once (no per-frame Path2D garbage, one freckle fill; frame time measured unchanged within noise, ~+0.6 ms vs no hosts at 6x)
+const HP = (() => {
+  const torso = w => { const p = new Path2D(); p.moveTo(-w - 8, 410); p.lineTo(-w, 152); p.bezierCurveTo(-w, 108, -w + 26, 92, -32, 84); p.lineTo(32, 84);
+    p.bezierCurveTo(w - 26, 92, w, 108, w, 152); p.lineTo(w + 8, 410); p.closePath(); return p; };
+  const ribs = new Path2D(); for (let i = -4; i <= 4; i++) { ribs.moveTo(i * 22, 100); ribs.lineTo(i * 24, 410); }
+  const hb = new Path2D(); hb.moveTo(-56, -30); hb.bezierCurveTo(-62, -92, 62, -92, 56, -30);
+  hb.bezierCurveTo(66, 40, 74, 120, 82, 250); hb.lineTo(-82, 250); hb.bezierCurveTo(-74, 120, -66, 40, -56, -30); hb.closePath();
+  const cap = new Path2D(); cap.moveTo(-56, -6); cap.bezierCurveTo(-60, -84, 60, -84, 56, -6);
+  cap.bezierCurveTo(50, -30, 28, -46, 3, -50); cap.bezierCurveTo(-24, -46, -50, -30, -56, -6); cap.closePath();
+  const curtain = e => { const p = new Path2D(); p.moveTo(e * 46, -26); p.bezierCurveTo(e * 62, 0, e * 60, 70, e * 72, 150);
+    p.bezierCurveTo(e * 62, 162, e * 48, 158, e * 42, 146); p.bezierCurveTo(e * 48, 96, e * 50, 30, e * 42, -6); p.closePath(); return p; };
+  const hr = new Path2D(); hr.moveTo(-47, -34); hr.bezierCurveTo(-52, -72, -28, -94, 0, -93); hr.bezierCurveTo(28, -94, 52, -72, 47, -34);
+  hr.bezierCurveTo(41, -44, 31, -49, 22, -46); hr.bezierCurveTo(8, -53, -8, -53, -22, -46); hr.bezierCurveTo(-31, -49, -41, -44, -47, -34); hr.closePath();
+  const smile = new Path2D(); smile.moveTo(-19, 27); smile.quadraticCurveTo(0, 31, 19, 27); smile.quadraticCurveTo(15, 47, 0, 48); smile.quadraticCurveTo(-15, 47, -19, 27); smile.closePath();
+  const heart = new Path2D(); heart.moveTo(0, 10); heart.bezierCurveTo(-16, -2, -14, -16, -6, -16); heart.bezierCurveTo(-2, -16, 0, -12, 0, -9);
+  heart.bezierCurveTo(0, -12, 2, -16, 6, -16); heart.bezierCurveTo(14, -16, 16, -2, 0, 10); heart.closePath();
+  const freckles = new Path2D(), r = rng(77);
+  for (let i = 0; i < 18; i++) { const fx = (r() - 0.5) * 64, fy = 4 + r() * 18; if (Math.abs(fx) < 6 && fy < 12) continue; freckles.moveTo(fx + 1.3, fy); freckles.arc(fx, fy, 1.3, 0, TAU); }
+  return { torso: { rodny: torso(HOST.rodny.sh), monica: torso(HOST.monica.sh) }, ribs, hb, cap, curtains: [curtain(-1), curtain(1)], hr, smile, heart, freckles };
+})();
+let FADE = null, FADEX = null;                     // Rodny's hairline-fade gradient, made once per canvas context
+function hostEye(x, y, iris, blink, happy, lash, lookX = 0) {
   if (happy) { X.beginPath(); X.arc(x, y + 5, 9, 1.15 * PI, 1.85 * PI); X.lineWidth = 4; X.strokeStyle = OL; X.stroke(); return; }
-  const ry = 7.5 * (1 - 0.92 * blink);
+  const ry = 7.5 * (1 - 0.92 * blink), lx = x + 0.5 + lookX;
   fe('#fffaf2', x, y, 10, ry);
-  if (ry > 2) { fe(iris, x + 0.5, y + 0.5, 6.2, Math.min(6.2, ry)); fe('#140b06', x + 0.5, y + 0.8, 3, Math.min(3, ry * 0.5)); fe('#fff', x + 2.6, y - 2.2, 2, 1.8); }
+  if (ry > 2) { fe(iris, lx, y + 0.5, 6.2, Math.min(6.2, ry)); fe('#140b06', lx, y + 0.8, 3, Math.min(3, ry * 0.5)); fe('#fff', lx + 2.1, y - 2.2, 2, 1.8); }
   X.beginPath(); X.ellipse(x, y, 10, ry, 0, 1.05 * PI, 1.95 * PI); X.lineWidth = 3.4; X.strokeStyle = OL; X.stroke();
   if (lash) { line([[x + lash * 8, y - 4], [x + lash * 13, y - 8]], 2.4, OL); line([[x + lash * 4, y - 7], [x + lash * 6, y - 12]], 2.2, OL); }
 }
 function heart(x, y, s, a) {
   X.save(); X.globalAlpha = a; X.translate(x, y); X.scale(s, s);
-  const p = new Path2D(); p.moveTo(0, 10);
-  p.bezierCurveTo(-16, -2, -14, -16, -6, -16); p.bezierCurveTo(-2, -16, 0, -12, 0, -9);
-  p.bezierCurveTo(0, -12, 2, -16, 6, -16); p.bezierCurveTo(14, -16, 16, -2, 0, 10); p.closePath();
-  ol(p, '#e03142', 2.5); fe('rgba(255,255,255,.45)', -6, -10, 3, 2, -0.5);
+  ol(HP.heart, '#e03142', 2.5); fe('rgba(255,255,255,.45)', -6, -10, 3, 2, -0.5);
   X.restore();
 }
-function host(k, t, nz) {
+function host(k, t, nz, tk) {
   const C = HOST[k], m = k === 'monica', lean = m ? 1 : -1;      // Monica on the left, Rodny on the right (as in his photos)
   const breath = Math.sin(t * TAU / 3.6 + C.ph);
   const sway = 0.03 * Math.sin(t * TAU / 5.4 + C.ph);
   const happy = nz > 0.35, blink = happy ? 0 : blinkAt(t, C.blink, C.ph);
-  const headT = () => { X.translate(lean * 7 * nz, 0); X.translate(0, 78); X.rotate(sway + lean * 0.13 * nz); X.translate(0, -78); };
+  // while his voice message plays: Rodny talks (mouth follows the recording), Monica turns to him
+  const talking = tk >= 0, o = talking && !m ? tk : 0, look = talking && m ? 2.6 : 0, turn = talking && m ? 0.06 : 0;
+  const headT = () => { X.translate(lean * 7 * nz, -3 * o); X.translate(0, 78); X.rotate(sway + lean * (0.13 * nz + turn)); X.translate(0, -78); };
   // her long hair falls behind the shoulders
   if (m) {
     X.save(); headT();
-    const hb = new Path2D(); hb.moveTo(-56, -30); hb.bezierCurveTo(-62, -92, 62, -92, 56, -30);
-    hb.bezierCurveTo(66, 40, 74, 120, 82, 250); hb.lineTo(-82, 250); hb.bezierCurveTo(-74, 120, -66, 40, -56, -30); hb.closePath();
-    ol(hb, C.hair, 4); X.save(); X.clip(hb); fe('rgba(40,8,0,.28)', 0, 130, 58, 140); X.restore();
+    ol(HP.hb, C.hair, 4); fe('rgba(40,8,0,.28)', 0, 130, 58, 140);       // shading stays inside the hair or behind the sweater: no clip needed
     X.restore();
   }
   // sweater (breathes)
   X.save(); X.translate(0, 90); X.scale(1 + 0.008 * breath, 1 + 0.012 * breath); X.translate(0, -90);
-  const w = C.sh, tp = new Path2D(); tp.moveTo(-w - 8, 410); tp.lineTo(-w, 152);
-  tp.bezierCurveTo(-w, 108, -w + 26, 92, -32, 84); tp.lineTo(32, 84);
-  tp.bezierCurveTo(w - 26, 92, w, 108, w, 152); tp.lineTo(w + 8, 410); tp.closePath();
+  const w = C.sh, tp = HP.torso[k];
   ol(tp, C.top, 4.5);
   X.save(); X.clip(tp);
   fe(C.topD, w * 0.62, 230, 46, 150); fe('rgba(255,255,255,.10)', -w * 0.55, 128, 36, 20, -0.35);
-  X.strokeStyle = 'rgba(0,0,0,.08)'; X.lineWidth = 3; X.beginPath(); for (let i = -4; i <= 4; i++) { X.moveTo(i * 22, 100); X.lineTo(i * 24, 410); } X.stroke();
+  X.strokeStyle = 'rgba(0,0,0,.08)'; X.lineWidth = 3; X.stroke(HP.ribs);
   X.restore();
   X.restore();
   // neck, then the crew-neck rib over its base
@@ -2858,36 +2886,30 @@ function host(k, t, nz) {
   X.save(); X.clip(FACE[k]);
   fe('rgba(0,0,0,.07)', 30, 20, 30, 50);
   if (!m) { fe('rgba(55,38,28,.17)', 0, 46, 44, 24); fe('rgba(55,38,28,.14)', 0, 27, 20, 7); X.save(); X.beginPath(); X.rect(-60, -52, 120, 46); X.clip();                       // the fade: dark at the hairline, gone by the ear tops
-    const fg = X.createLinearGradient(0, -50, 0, -8); fg.addColorStop(0, 'rgba(36,24,18,.55)'); fg.addColorStop(1, 'rgba(36,24,18,0)');
-    X.lineWidth = 18; X.strokeStyle = fg; X.stroke(FACE[k]); X.restore(); }
+    if (FADEX !== X) { FADE = X.createLinearGradient(0, -50, 0, -8); FADE.addColorStop(0, 'rgba(36,24,18,.55)'); FADE.addColorStop(1, 'rgba(36,24,18,0)'); FADEX = X; }
+    X.lineWidth = 18; X.strokeStyle = FADE; X.stroke(FACE[k]); X.restore(); }
   X.restore();
   const blush = m ? 'rgba(240,110,110,' + (0.3 + 0.15 * nz).toFixed(3) + ')' : 'rgba(225,120,100,' + (0.16 + 0.15 * nz).toFixed(3) + ')';
   fe(blush, -29, 18, 11, 7); fe(blush, 29, 18, 11, 7);
-  if (m) { const r = rng(77); X.fillStyle = 'rgba(170,92,58,.55)'; for (let i = 0; i < 18; i++) { const fx = (r() - 0.5) * 64, fy = 4 + r() * 18; if (Math.abs(fx) < 6 && fy < 12) continue; X.beginPath(); X.arc(fx, fy, 1.3, 0, TAU); X.fill(); } }
-  hostEye(-20, -8, C.iris, blink, happy, m ? -1 : 0); hostEye(20, -8, C.iris, blink, happy, m ? 1 : 0);
+  if (m) { X.fillStyle = 'rgba(170,92,58,.55)'; X.fill(HP.freckles); }
+  hostEye(-20, -8, C.iris, blink, happy, m ? -1 : 0, look); hostEye(20, -8, C.iris, blink, happy, m ? 1 : 0, look);
   if (m) { X.beginPath(); X.moveTo(-31, -21); X.quadraticCurveTo(-21, -28, -10, -24); X.moveTo(31, -21); X.quadraticCurveTo(21, -28, 10, -24); X.lineWidth = 4; X.strokeStyle = C.brow; X.stroke(); }
-  else { line([[-32, -27], [-11, -25]], 6.5, C.brow); line([[32, -27], [11, -25]], 6.5, C.brow); }
+  else { const by = -3.5 * o; line([[-32, -27 + by], [-11, -25 + by]], 6.5, C.brow); line([[32, -27 + by], [11, -25 + by]], 6.5, C.brow); }
   X.beginPath();
   if (m) { X.moveTo(-5, 11); X.quadraticCurveTo(0, 16, 5, 11); } else { X.moveTo(-2, -4); X.quadraticCurveTo(-7, 12, -1, 15); X.quadraticCurveTo(3, 16, 6, 13); }
   X.lineWidth = 3; X.strokeStyle = C.shade; X.stroke();
-  const mp = new Path2D(); mp.moveTo(-19, 27); mp.quadraticCurveTo(0, 31, 19, 27); mp.quadraticCurveTo(15, 47, 0, 48); mp.quadraticCurveTo(-15, 47, -19, 27); mp.closePath();
+  let mp = HP.smile;
+  if (talking && !m) {                                                  // talking: opens with the recording's loudness
+    const hh = 3 + 21 * o, ww = 17 - 4 * o;
+    mp = new Path2D(); mp.moveTo(-ww, 30); mp.quadraticCurveTo(0, 32, ww, 30); mp.quadraticCurveTo(ww * 0.9, 30 + hh, 0, 31 + hh); mp.quadraticCurveTo(-ww * 0.9, 30 + hh, -ww, 30); mp.closePath();
+  }
   if (m) { X.lineWidth = 9; X.strokeStyle = '#c42d3a'; X.stroke(mp); }
   ol(mp, '#7a2026', m ? 2 : 2.8);
   X.save(); X.clip(mp); X.fillStyle = '#fffdf8'; X.fillRect(-20, 25, 40, 8); fe('#e0707c', 0, 46, 10, 5); X.restore();
   if (m) fe('rgba(255,255,255,.35)', 6, 52, 5, 1.6);
   if (m) {
-    const cap = new Path2D(); cap.moveTo(-56, -6);
-    cap.bezierCurveTo(-60, -84, 60, -84, 56, -6);
-    cap.bezierCurveTo(50, -30, 28, -46, 3, -50);
-    cap.bezierCurveTo(-24, -46, -50, -30, -56, -6); cap.closePath();
-    ol(cap, C.hair, 4);
-    for (const e of [-1, 1]) {
-      const p = new Path2D(); p.moveTo(e * 46, -26);
-      p.bezierCurveTo(e * 62, 0, e * 60, 70, e * 72, 150);
-      p.bezierCurveTo(e * 62, 162, e * 48, 158, e * 42, 146);
-      p.bezierCurveTo(e * 48, 96, e * 50, 30, e * 42, -6); p.closePath();
-      ol(p, C.hair, 3.5);
-    }
+    ol(HP.cap, C.hair, 4);
+    for (const p of HP.curtains) ol(p, C.hair, 3.5);
     line([[2, -50], [-2, -76]], 2.5, 'rgba(60,15,5,.6)');
     X.strokeStyle = C.hairL; X.lineWidth = 4; X.beginPath();
     X.moveTo(-34, -60); X.quadraticCurveTo(-20, -70, -8, -68); X.moveTo(18, -66); X.quadraticCurveTo(32, -62, 40, -50);
@@ -2896,13 +2918,7 @@ function host(k, t, nz) {
     oe('#fbf7ee', -45, 24, 3.6, 3.6, 0, 1.4); fe('#fff', -46, 23, 1.2, 1.2);   // pearl
   } else {
     // high fade: short textured top, near-bare sides, a touch of recession at the temples
-    const hr = new Path2D(); hr.moveTo(-47, -34);
-    hr.bezierCurveTo(-52, -72, -28, -94, 0, -93);
-    hr.bezierCurveTo(28, -94, 52, -72, 47, -34);
-    hr.bezierCurveTo(41, -44, 31, -49, 22, -46);
-    hr.bezierCurveTo(8, -53, -8, -53, -22, -46);
-    hr.bezierCurveTo(-31, -49, -41, -44, -47, -34); hr.closePath();
-    ol(hr, C.hair, 4);
+    ol(HP.hr, C.hair, 4);
     X.strokeStyle = C.hairL; X.lineWidth = 3; X.beginPath();
     for (let i = 0; i < 6; i++) { const hx = -32 + i * 12; X.moveTo(hx, -62 - (i % 2) * 6); X.quadraticCurveTo(hx + 7, -80, hx + 14, -72 - (i % 2) * 4); }
     X.stroke();
@@ -3419,10 +3435,11 @@ function draw(ctx, v, t, opts) {
   // ---- back row: everything behind the table edge, clipped to it ----
   ctx.save(); ctx.beginPath(); ctx.rect(-5000, -5000, 11000, 5000 + TY); ctx.clip();
   const hpop = { rodny: popState(t, T_HOST.rodny), monica: popState(t, T_HOST.monica) };
-  const nz = hpop.monica && hpop.monica.tau > 1.2 ? nuzzle(t) : 0;
+  const tk = talk();                                                    // >= 0 while Rodny's voice message plays
+  const nz = tk < 0 && hpop.monica && hpop.monica.tau > 1.2 ? nuzzle(t) : 0;
   for (const k of ['monica', 'rodny']) {
     const p = hpop[k]; if (!p) continue;
-    ctx.save(); ctx.translate(HOST[k].x, TY + p.y); ctx.scale(p.sx, p.sy); ctx.translate(0, HOST[k].y - TY); host(k, t, nz); ctx.restore();
+    ctx.save(); ctx.translate(HOST[k].x, TY + p.y); ctx.scale(p.sx, p.sy); ctx.translate(0, HOST[k].y - TY); host(k, t, nz, tk); ctx.restore();
   }
   for (const k of ['brindle', 'fawn']) if (pop[k]) { ctx.save(); ctx.translate(SEAT[k], TY + pop[k].y); ctx.scale(pop[k].sx, pop[k].sy); dogTail(k, t); ctx.restore(); }
   chair(SEAT.brindle, 150, TY - 236); chair(SEAT.turkey, 134, TY - 206); chair(SEAT.fawn, 150, TY - 236);
@@ -3430,7 +3447,7 @@ function draw(ctx, v, t, opts) {
   for (const k of order) {
     const p = pop[k]; if (!p) continue;
     ctx.save(); ctx.translate(SEAT[k], TY + p.y); ctx.scale(p.sx, p.sy);
-    if (k === 'turkey') turkey(t); else dog(k, t, k === lead);
+    if (k === 'turkey') turkey(t); else dog(k, t, k === lead, tk >= 0);
     ctx.restore();
   }
   ctx.restore();
